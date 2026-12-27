@@ -8,7 +8,7 @@ Start at [`docs/README.md`](../docs/README.md):
 | Topic | Document |
 |-------|----------|
 | First suite | [getting-started.md](../docs/getting-started.md) |
-| Language: steps, assertion operators, variables, `$.run`, `$.now`, `$.random` | [language-reference.md](../docs/language-reference.md) |
+| Language: steps, assertion operators, variables, `$.run`, `$.test` (test id), `$.now`, `$.random` | [language-reference.md](../docs/language-reference.md) |
 | HTTP steps, response contract, headers, cookies | [http-steps.md](../docs/http-steps.md) |
 | CLI options and the exit-code contract | [cli-and-exit-codes.md](../docs/cli-and-exit-codes.md) |
 | Reports and the canonical execution trace | [reporting.md](../docs/reporting.md) |

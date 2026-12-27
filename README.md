@@ -50,6 +50,8 @@ The run exits `0` only if everything ran and passed. `report.html` is a single s
   `jtest validate` enforces with located diagnostics.
 - **Deterministic HTTP.** Case-insensitive keyed headers, `statusCode`/`status`, and automatic
   per-case cookie sessions.
+- **Identifiable tests.** Give a test an `id` once; every step and template it runs can send
+  `{{ $.test.id }}`, and the trace and reports carry it so results can be matched across runs.
 
 ## Exit codes
 

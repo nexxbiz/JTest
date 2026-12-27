@@ -167,7 +167,8 @@ either order.
 ### Schema version
 
 A merged trace declares `traceSchemaVersion` **1.1.0**, the version that adds the optional `merge`
-block; an ordinary `jtest run` trace is unchanged at 1.0.0. Inputs to a merge must share a **major**
+block — or **1.2.0** when any input does (1.2.0 adds the [test identity](reporting.md#matching-results-across-runs)
+fields); an ordinary `jtest run` trace declares 1.0.0, or 1.2.0 when it carries those fields. Inputs to a merge must share a **major**
 version — a differing minor is additive and merges cleanly, which is what lets a merged trace be
 re-merged with a later run; a differing major is a different document shape and is refused.
 

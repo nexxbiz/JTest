@@ -5,6 +5,46 @@ The language is validated by an authoritative, versioned JSON Schema shipped wit
 (`jtest validate`), and breaking changes are made deliberately for correctness, clarity, or
 security.
 
+## [2.1.0] — unreleased
+
+### Language
+
+- **A test can have an `id`.** The optional string field `id` on a test case is its stable
+  identifier: written once on the test, usable in every expression of that test, and carried into the
+  outputs. It replaces the workaround of opening every test with a dummy step that saves a constant.
+  In 2.0.4 an `id` key on a test passed validation and was silently ignored.
+- **New built-in `$.test`.** Every step of a test — including steps inside loops and inside every
+  template the test calls, at any depth — can read `{{$.test.id}}`, `{{$.test.name}}`,
+  `{{$.test.description}}` and, for a data-driven test, `{{$.test.dataset}}` (the row's name).
+  `$.test.name` always resolves. A field the test does not have (`$.test.id` on a test without an
+  `id`) is an unresolved path: the step that uses it fails, it never becomes an empty string. Each
+  test gets its own `$.test`; nothing carries over to the next test.
+- **Data sets.** The `id` is resolved once per row. A literal id is the same for every row, and the
+  outputs tell the rows apart by the dataset `index`/`label`; an id with tokens
+  (`"orders/price/{{$.test.dataset}}"`, `"…/{{$.case.tier}}"`) gives each row its own id. An id that
+  cannot be resolved fails that case before any of its steps run.
+- **Validation.** Two tests in one suite with the same literal `id`, and an `id` that is empty or
+  not a string, are errors: `jtest validate` reports them with their location (exit 3), and
+  `jtest run` refuses to load such a suite (errored suite, exit 2) before sending anything.
+  Uniqueness is not checked across suites.
+- **`test` is now a reserved name (behaviour change).** `$.test` is read-only. A `save` to `$.test`
+  or to anything under it, a step with `"id": "test"`, a template argument or parameter named `test`,
+  and a `for` loop whose item or index variable is `test` are errors — at validation where written
+  literally, otherwise failing the step. A suite that used `test` as one of these names must rename
+  it; `$.testId`, `$.ctx.test` and `$.globals.test` are unaffected. No documented example used the
+  name.
+
+### Reporting
+
+- **The trace identifies tests.** A case node carries `testId` (the resolved id) and `description`;
+  a data-driven case's dataset node carries `index` (the row's zero-based position) next to the
+  existing `label`. These are additions: `name`, `id` and `path` are unchanged. The trace schema
+  that defines them is **1.2.0**; a trace that uses none of them still declares 1.0.0 and is
+  byte-for-byte what 2.0.4 wrote. A merged trace declares the highest version among its inputs.
+- **A test's `description` now reaches the outputs.** It was accepted on a test before but dropped.
+- The HTML report shows a case's id beside its name and, with the description, in its detail (both
+  searchable); the Markdown report shows id, description and data-set row on the case line.
+
 ## [2.0.4] — unreleased
 
 ### Language
