@@ -21,6 +21,11 @@
       "required": ["name", "steps"],
       "properties": {
         "name": { "type": "string" },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional stable identifier of the test, unique within the suite. Available to the test's steps and the templates they call as {{$.test.id}}, and written to the trace and reports as testId. May contain {{...}} tokens, resolved once per data-set row."
+        },
         "description": { "type": "string" },
         "datasets": { "type": "array" },
         "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } }

@@ -1,0 +1,39 @@
+{
+  "version": "1.0",
+  "components": {
+    "templates": [
+      {
+        "name": "expect-test-id",
+        "description": "Asserts the calling test's id from inside a template, and again from a nested template.",
+        "params": {
+          "expected": { "type": "string", "required": true }
+        },
+        "steps": [
+          {
+            "type": "assert",
+            "name": "the template sees the caller's test id",
+            "assert": [
+              { "op": "equals", "actualValue": "{{ $.test.id }}", "expectedValue": "{{$.expected}}" }
+            ]
+          },
+          { "type": "use", "template": "expect-test-id-nested", "with": { "expected": "{{$.expected}}" } }
+        ]
+      },
+      {
+        "name": "expect-test-id-nested",
+        "params": {
+          "expected": { "type": "string", "required": true }
+        },
+        "steps": [
+          {
+            "type": "assert",
+            "name": "a nested template sees it too",
+            "assert": [
+              { "op": "equals", "actualValue": "{{$.test.id}}", "expectedValue": "{{$.expected}}" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -15,12 +15,37 @@ public enum NodeKind
 }
 
 /// <summary>
+/// The trace schema versions a JTest trace can declare. Minor versions are additive: a trace
+/// declares the lowest version that defines everything it contains, so a document that uses none of
+/// the later additions is still, and still says it is, a 1.0.0 trace.
+/// </summary>
+public static class TraceSchemaVersions
+{
+    /// <summary>The original trace shape.</summary>
+    public const string Base = "1.0.0";
+
+    /// <summary>Adds the optional <c>merge</c> block (a trace merged from several runs).</summary>
+    public const string Merge = "1.1.0";
+
+    /// <summary>
+    /// Adds test identity: <c>testId</c> and <c>description</c> on a case, <c>index</c> on a dataset.
+    /// </summary>
+    public const string TestIdentity = "1.2.0";
+
+    /// <summary>The higher of two versions (numeric per segment; an unparsable one sorts lowest).</summary>
+    public static string Highest(string a, string b) => Parse(a).CompareTo(Parse(b)) >= 0 ? a : b;
+
+    private static Version Parse(string version) =>
+        Version.TryParse(version, out var parsed) ? parsed : new Version(0, 0);
+}
+
+/// <summary>
 /// Canonical, versioned execution trace — the single source of truth for a run (Principle I).
 /// Property names serialize to camelCase and match contracts/execution-trace.schema.json.
 /// </summary>
 public sealed record ExecutionTrace
 {
-    public string TraceSchemaVersion { get; init; } = "1.0.0";
+    public string TraceSchemaVersion { get; init; } = TraceSchemaVersions.Base;
     public required string ToolVersion { get; init; }
     public required DateTimeOffset StartedAt { get; init; }
     public required DateTimeOffset EndedAt { get; init; }
@@ -72,6 +97,17 @@ public sealed record CaseResult
     public required string Path { get; init; }
     public NodeKind Kind { get; init; } = NodeKind.Case;
     public required string Name { get; init; }
+
+    /// <summary>
+    /// The test's own <c>id</c>, as resolved for this execution — the value its steps saw as
+    /// <c>$.test.id</c>. Absent when the test declares no id. Not to be confused with <see cref="Id"/>,
+    /// which is this node's position in the trace and changes when tests are added or reordered;
+    /// <c>testId</c> is what stays the same across runs.
+    /// </summary>
+    public string? TestId { get; init; }
+
+    /// <summary>The test's free-text <c>description</c>, when declared.</summary>
+    public string? Description { get; init; }
     public DateTimeOffset? StartedAt { get; init; }
     public DateTimeOffset? EndedAt { get; init; }
     public double? DurationMs { get; init; }
@@ -87,6 +123,13 @@ public sealed record DatasetResult
     public required string Path { get; init; }
     public NodeKind Kind { get; init; } = NodeKind.Dataset;
     public string? Label { get; init; }
+
+    /// <summary>
+    /// Zero-based position of this row in the test's <c>datasets</c>. Present only for a data-driven
+    /// test. With the case's <c>testId</c> it identifies one executed case even when all rows share
+    /// the same id and their names are not unique.
+    /// </summary>
+    public int? Index { get; init; }
     public IReadOnlyDictionary<string, object?>? Parameters { get; init; }
     public double? DurationMs { get; init; }
     public required Outcome Outcome { get; init; }

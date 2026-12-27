@@ -44,6 +44,10 @@ public sealed class SchemaValidator
                 var semantic = new List<LanguageDiagnostic>();
                 ValidateAssertionOperators(document.RootElement, "", semantic);
 
+                // Likewise beyond the schema: test ids unique within the suite, and nothing writing
+                // to the built-in $.test.
+                semantic.AddRange(TestIdentityValidator.Validate(document.RootElement));
+
                 return semantic.Count == 0
                     ? new LanguageValidationResult(true, Array.Empty<LanguageDiagnostic>())
                     : new LanguageValidationResult(false, semantic);

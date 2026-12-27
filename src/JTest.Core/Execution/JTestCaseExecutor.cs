@@ -1,6 +1,9 @@
 ﻿using JTest.Core.Exceptions;
 using JTest.Core.Models;
 using JTest.Core.Steps;
+using JTest.Core.Utilities;
+using JTest.Core.Variables;
+using System.Globalization;
 
 namespace JTest.Core.Execution;
 
@@ -25,7 +28,7 @@ public sealed class JTestCaseExecutor(IStepProcessor stepProcessor) : IJTestCase
         // Execute test case once without dataset - use cloned context for isolation
         var executionContext = CloneContext(baseContext);
         executionContext.TestNumber = testNumber;
-        var result = await ExecuteTestCaseAsync(testCase, executionContext, null, cancellationToken);
+        var result = await ExecuteTestCaseAsync(testCase, executionContext, null, null, cancellationToken);
 
         return [result];
     }
@@ -43,13 +46,15 @@ public sealed class JTestCaseExecutor(IStepProcessor stepProcessor) : IJTestCase
         // Track globals across iterations (shared state)
         Dictionary<string, object?>? sharedGlobals = null;
 
-        foreach (var dataset in testCase.Datasets!)
+        for (var datasetIndex = 0; datasetIndex < testCase.Datasets!.Count; datasetIndex++)
         {
+            var dataset = testCase.Datasets[datasetIndex];
+
             // Prepare context for this iteration with proper variable scoping
             var iterationContext = PrepareIterationContext(baseContext, originalVariables, sharedGlobals);
             iterationContext.TestNumber = testNumber;
 
-            var result = await ExecuteTestCaseAsync(testCase, iterationContext, dataset, cancellationToken);
+            var result = await ExecuteTestCaseAsync(testCase, iterationContext, dataset, datasetIndex, cancellationToken);
             results.Add(result);
 
             // Capture updated globals for next iteration
@@ -65,13 +70,15 @@ public sealed class JTestCaseExecutor(IStepProcessor stepProcessor) : IJTestCase
     /// <summary>
     /// Executes a single test case iteration with an optional dataset
     /// </summary>
-    private async Task<JTestCaseResult> ExecuteTestCaseAsync(JTestCase testCase, TestExecutionContext executionContext, JTestDataset? dataset, CancellationToken cancellationToken)
+    private async Task<JTestCaseResult> ExecuteTestCaseAsync(JTestCase testCase, TestExecutionContext executionContext, JTestDataset? dataset, int? datasetIndex, CancellationToken cancellationToken)
     {
         var startTime = DateTime.UtcNow;
         var result = new JTestCaseResult
         {
             TestCaseName = testCase.Name,
-            Dataset = dataset
+            Description = testCase.Description,
+            Dataset = dataset,
+            DatasetIndex = datasetIndex
         };
 
         try
@@ -88,6 +95,17 @@ public sealed class JTestCaseExecutor(IStepProcessor stepProcessor) : IJTestCase
             {
                 executionContext.ClearCase();
             }
+
+            // The built-in $.test object. Set after the case data so the id can use the row's values.
+            // A test whose id cannot be resolved runs no steps: every request it sent would carry the
+            // wrong identity (or none), which is exactly what the id exists to prevent.
+            if (!TrySetTestVariables(testCase, dataset, executionContext, out var testId, out var idError))
+            {
+                result.AddError(idError);
+                return result;
+            }
+
+            result.TestId = testId;
 
             // Execute the test steps
             int stepNumber = 1;
@@ -135,6 +153,75 @@ public sealed class JTestCaseExecutor(IStepProcessor stepProcessor) : IJTestCase
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Publishes <c>$.test</c> for this execution. The id is resolved here, once per data-set row,
+    /// against a context that already holds <c>$.case</c> and the rest of <c>$.test</c> (name,
+    /// description, dataset), so <c>"orders/{{$.test.dataset}}"</c> or <c>"orders/{{$.case.key}}"</c>
+    /// yields a distinct id per row. Returns false with an error when the id is unusable.
+    /// </summary>
+    private static bool TrySetTestVariables(
+        JTestCase testCase,
+        JTestDataset? dataset,
+        TestExecutionContext executionContext,
+        out string? testId,
+        out string? error)
+    {
+        testId = null;
+        error = null;
+
+        executionContext.Variables[TestVariables.Root] =
+            TestVariables.Build(testCase.Name, null, testCase.Description, dataset?.Name);
+
+        if (testCase.Id is null) return true;
+
+        if (string.IsNullOrWhiteSpace(testCase.Id))
+        {
+            error = "Test 'id' must be a non-empty string.";
+            return false;
+        }
+
+        object? resolved;
+        IReadOnlyList<string> unresolvedPaths;
+        try
+        {
+            resolved = VariableInterpolator.ResolveVariableTokens(testCase.Id, executionContext, out unresolvedPaths);
+        }
+        catch (Exception ex)
+        {
+            error = $"Test id '{testCase.Id}' could not be resolved: {ex.Message}";
+            return false;
+        }
+
+        if (unresolvedPaths.Count > 0)
+        {
+            var details = string.Join(" ", unresolvedPaths.Select(VariableInterpolator.DescribeUnresolvedPath));
+            error = $"Test id '{testCase.Id}' could not be resolved. {details} " +
+                    "(The id is resolved before the first step runs, so it can use $.env, $.globals, $.run, " +
+                    "$.case, $.test.name and $.test.dataset, but not values saved by the test's own steps.)";
+            return false;
+        }
+
+        var text = resolved switch
+        {
+            string s => s,
+            bool b => b ? "true" : "false",
+            IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+            _ => null
+        };
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            error = $"Test id '{testCase.Id}' did not resolve to a non-empty text value.";
+            return false;
+        }
+
+        testId = text;
+        executionContext.Variables[TestVariables.Root] =
+            TestVariables.Build(testCase.Name, text, testCase.Description, dataset?.Name);
+
+        return true;
     }
 
     /// <summary>

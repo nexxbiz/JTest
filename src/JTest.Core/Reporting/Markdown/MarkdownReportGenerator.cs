@@ -40,7 +40,10 @@ public sealed class MarkdownReportGenerator
 
             foreach (var @case in suite.Cases)
             {
-                sb.AppendLine($"- **{_values.Markdown(@case.Name)}** — {@case.Outcome}");
+                var testId = string.IsNullOrWhiteSpace(@case.TestId) ? string.Empty : $" · id `{_values.Markdown(@case.TestId)}`";
+                sb.AppendLine($"- **{_values.Markdown(@case.Name)}**{testId}{DatasetSuffix(@case)} — {@case.Outcome}");
+                if (!string.IsNullOrWhiteSpace(@case.Description))
+                    sb.AppendLine($"  - _{_values.Markdown(@case.Description)}_");
                 foreach (var dataset in @case.Datasets)
                     foreach (var step in dataset.Steps)
                         WriteStep(sb, step, 1);
@@ -49,6 +52,19 @@ public sealed class MarkdownReportGenerator
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Names the data-set row a case ran from, so two rows of one test (which share a name, and may
+    /// share an id) are told apart. Empty for a test that is not data-driven.
+    /// </summary>
+    private string DatasetSuffix(CaseResult @case)
+    {
+        var dataset = @case.Datasets.Count == 1 ? @case.Datasets[0] : null;
+        if (dataset?.Index is not { } index) return string.Empty;
+
+        var label = string.IsNullOrWhiteSpace(dataset.Label) ? string.Empty : $" `{_values.Markdown(dataset.Label)}`";
+        return $" · dataset {index}{label}";
     }
 
     /// <summary>

@@ -15,6 +15,14 @@ public class JTestCase
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the optional, stable identifier of the test case. It is exposed to the test's
+    /// steps (and the templates they call) as <c>$.test.id</c> and carried into the trace and reports
+    /// as <c>testId</c>. It may contain <c>{{...}}</c> tokens, which are resolved once per data-set row.
+    /// </summary>
+    [JsonPropertyName("id")]
+    public string? Id { get; set; }
+
+    /// <summary>
     /// Gets or sets the description of the test case
     /// </summary>
     [JsonPropertyName("description")]

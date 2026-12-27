@@ -23,9 +23,10 @@ Each item of `tests`:
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `name` | yes | Case name. |
+| `name` | yes | Case name. Shown in the reports; available to the case's steps as `{{$.test.name}}`. |
 | `steps` | yes | Array of **steps**, run in order. |
-| `description` | no | Free text. |
+| `id` | no | A stable identifier for the case, unique within the suite. Available to the case's steps and the templates they call as `{{$.test.id}}`, and written to the trace and reports as `testId`. See [Identifying a test](#identifying-a-test). |
+| `description` | no | Free text. Written to the trace and shown in the reports; available as `{{$.test.description}}`. |
 | `datasets` | no | Array of data rows; the case runs once per row (see below). |
 
 ## Steps
@@ -165,6 +166,7 @@ context:
 - `$.case` — the current dataset row.
 - `$.ctx` — values you have `save`d.
 - `$.run` — generated values unique to this run (see below).
+- `$.test` — the test that is running: its `id`, `name`, `description` and data-set row (see below).
 
 ### `$.run` — unique values per run
 
@@ -187,6 +189,35 @@ each run so the suite stays re-runnable:
 The values are **stable for the whole run**: every step and every suite in one `jtest run` sees the
 same `$.run.id`, so a create step and a later fetch step agree without saving anything in between.
 They are recorded in the trace under `run`, so a failed run remains reproducible.
+
+### `$.test` — the running test
+
+`$.test` describes the test case a step belongs to. It is built in and read-only.
+
+| Field | Value | Present |
+|-------|-------|---------|
+| `$.test.name` | The case's `name`. | Always. |
+| `$.test.id` | The case's `id`, resolved for the current data-set row. | Only when the case declares an `id`. |
+| `$.test.description` | The case's `description`. | Only when the case declares one. |
+| `$.test.dataset` | The `name` of the current data-set row. | Only when the case runs from a named row. |
+
+```json
+{ "type": "http", "method": "POST", "url": "{{$.env.baseUrl}}/orders",
+  "headers": { "X-Test-Id": "{{ $.test.id }}" } }
+```
+
+- **Everywhere in the test.** Every step of the case sees it, including steps inside `for` and
+  `while` loops, and **inside every template the case calls** (and the templates those call) — a
+  template does not need the id passed in as an argument.
+- **Per test.** Each case gets its own `$.test`; nothing carries over to the next case.
+- **A field that is not there is not an empty string.** `{{$.test.id}}` in a case without an `id`
+  is an [unresolved path](#unresolved-paths): the step that uses it fails, exactly like any other
+  token that matched nothing. `$.test.name` always resolves.
+- **Read-only.** The name `test` is reserved. A `save` to `$.test` or anything under it, a step
+  with `"id": "test"`, a template argument or parameter named `test`, and a `for` loop whose item or
+  index variable is `test` are all errors — reported by `jtest validate` where they are written
+  literally, and failing the step at run time otherwise. Names that only resemble it are free:
+  `$.testId`, `$.ctx.test`, `$.globals.test`.
 
 ### `$.now` and `$.random` — evaluated per reference
 
@@ -266,6 +297,9 @@ Later steps can then use `{{$.ctx.token}}`.
 `scope` (created when absent). `{{...}}` tokens in a target are resolved first, so
 `"$.state.{{$.item.name}}": "{{$.item.value}}"` inside a `for` builds a name-keyed object.
 
+`$.test` is the one name a target may not use: it is the built-in, read-only
+[test context](#test--the-running-test), and saving to it or under it is an error.
+
 **Appending.** A target whose last segment ends in `[]` appends the value to the array at that path,
 creating the array when absent. Saving `[]` initialises an empty array. Appending to a value that is
 not an array fails the step.
@@ -283,8 +317,91 @@ with appending, this projects one list shape into another:
 
 ## Datasets
 
-A case with `datasets` runs once per row; each row is available as `$.case`. Each dataset becomes its
-own branch in the trace and report.
+A case with `datasets` runs once per row; each row is available as `$.case`, and the row's `name` as
+`$.test.dataset`. Each row is reported as its own executed case in the trace and report, with the
+row's name as the dataset `label` and its zero-based position as the dataset `index`.
+
+A case's `id` is resolved once per row, before the row's first step — see
+[Identifying a test](#identifying-a-test) for what that means for data-driven cases.
+
+## Identifying a test
+
+Give a case an `id` when something outside JTest has to know which test it is looking at: the system
+under test (to tie the work it does to the test that caused it), or tooling that compares results
+across runs. A `name` is for people and tends to be reworded; an `id` is written once and kept.
+
+```json
+{
+  "version": "1.0",
+  "info": { "name": "Orders" },
+  "env": { "baseUrl": "https://api.example.com" },
+  "tests": [
+    {
+      "name": "creates an order",
+      "id": "orders/create/happy-path",
+      "description": "A customer with a valid basket can place an order.",
+      "steps": [
+        { "type": "http", "method": "POST", "url": "{{$.env.baseUrl}}/orders",
+          "headers": { "X-Test-Id": "{{ $.test.id }}" },
+          "body": { "sku": "A-1" } },
+        { "type": "assert", "assert": [
+          { "op": "equals", "actualValue": "{{$.this.statusCode}}", "expectedValue": 201 } ] }
+      ]
+    },
+    {
+      "name": "prices an order",
+      "id": "orders/price/{{$.test.dataset}}",
+      "steps": [
+        { "type": "http", "method": "GET", "url": "{{$.env.baseUrl}}/price?tier={{$.case.tier}}",
+          "headers": { "X-Test-Id": "{{ $.test.id }}" } }
+      ],
+      "datasets": [
+        { "name": "gold", "case": { "tier": "gold" } },
+        { "name": "silver", "case": { "tier": "silver" } }
+      ]
+    }
+  ]
+}
+```
+
+**Rules for `id`.**
+
+- It is a non-empty string. Any text is allowed; a path-like value such as `area/suite/test` works
+  well because it stays unique as suites grow.
+- Within one suite, two cases may not have the same literal `id`. `jtest validate` reports the
+  duplicate with both locations, and `jtest run` refuses to load the suite (it is reported as an
+  errored suite, exit code 2) before any request is sent. Uniqueness is **not** checked across
+  suites.
+- A case without an `id` behaves exactly as before; nothing requires one.
+
+**Using it.** Write `{{ $.test.id }}` wherever a value is accepted — a header, a URL, a body, an
+assertion. It works unchanged inside templates, so a shared "call the API" template can stamp every
+request without each caller passing the id along:
+
+```json
+{ "type": "http", "method": "GET", "url": "{{$.baseUrl}}/orders",
+  "headers": { "X-Test-Id": "{{ $.test.id }}" } }
+```
+
+**Data-driven cases.** A case with `datasets` runs once per row, and you choose whether the rows
+share an id:
+
+- **A literal `id`** (`"orders/price"`) is the same for every row. Use this when the rows are one
+  test to you. The outputs still tell the rows apart: each executed case carries the dataset `label`
+  (the row's name) and `index` (its position, from 0), so `testId` + `index` is unique.
+- **An `id` with tokens** (`"orders/price/{{$.test.dataset}}"`) is resolved separately for each row,
+  giving every row its own id — `orders/price/gold`, `orders/price/silver`. Use the row's name
+  (`$.test.dataset`) or any of its values (`$.case.tier`). Keeping the resolved ids distinct is then
+  up to you: only literal ids are compared by validation.
+
+The id is resolved before the row's first step, so it can use `$.env`, `$.globals`, `$.run`,
+`$.case`, `$.test.name` and `$.test.dataset`, but not values the case's own steps save. An id that
+cannot be resolved (a token that matches nothing, or an empty result) fails that case without
+running its steps, with the unresolved path named.
+
+**In the outputs.** The trace records the resolved id as `testId` on the case, next to the unchanged
+`name` and node `id`/`path`; the HTML and Markdown reports show it beside the case name. See
+[Reporting](reporting.md#matching-results-across-runs).
 
 ## A complete example
 

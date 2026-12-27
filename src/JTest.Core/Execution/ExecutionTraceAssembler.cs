@@ -36,6 +36,7 @@ public static class ExecutionTraceAssembler
         var suites = results.Select((r, i) => Suite(r, i, redactor)).ToList();
         return new ExecutionTrace
         {
+            TraceSchemaVersion = SchemaVersionFor(suites),
             ToolVersion = toolVersion,
             StartedAt = startedAt,
             EndedAt = endedAt,
@@ -46,6 +47,16 @@ public static class ExecutionTraceAssembler
             Suites = suites
         };
     }
+
+    /// <summary>
+    /// A trace declares the lowest schema version that defines everything it contains, so a run of
+    /// suites that use no test id, description or data set still produces a 1.0.0 trace.
+    /// </summary>
+    private static string SchemaVersionFor(IEnumerable<SuiteResult> suites) =>
+        suites.SelectMany(s => s.Cases).Any(c =>
+            c.TestId is not null || c.Description is not null || c.Datasets.Any(d => d.Index is not null))
+            ? TraceSchemaVersions.TestIdentity
+            : TraceSchemaVersions.Base;
 
     private static SuiteResult Suite(JTestSuiteExecutionResult r, int index, ValueRedactor redactor)
     {
@@ -99,7 +110,7 @@ public static class ExecutionTraceAssembler
 
         var dataset = new DatasetResult
         {
-            Id = datasetPath, Path = datasetPath, Label = c.Dataset?.Name ?? "default",
+            Id = datasetPath, Path = datasetPath, Label = c.Dataset?.Name ?? "default", Index = c.DatasetIndex,
             Outcome = outcome, Counts = Rollup.From(steps.Select(s => s.Outcome)), DurationMs = c.DurationMs,
             Steps = steps,
             Diagnostics = c.ErrorMessage is null ? null : new[] { Diagnostic.Error(c.ErrorMessage) }
@@ -107,7 +118,10 @@ public static class ExecutionTraceAssembler
 
         return new CaseResult
         {
-            Id = path, Path = path, Name = c.TestCaseName, Outcome = outcome,
+            Id = path, Path = path, Name = c.TestCaseName,
+            TestId = string.IsNullOrEmpty(c.TestId) ? null : redactor.Redact(c.TestId),
+            Description = string.IsNullOrEmpty(c.Description) ? null : redactor.Redact(c.Description),
+            Outcome = outcome,
             Counts = Rollup.From(new[] { outcome }), DurationMs = c.DurationMs,
             Datasets = new[] { dataset }
         };

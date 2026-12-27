@@ -246,14 +246,26 @@
 
   function renderDataset(ds) {
     return node("dataset", ds.label || "default", ds.outcome, ds.durationMs, ds.path, function (body) {
+      if (ds.index != null) body.appendChild(kv("row", ds.index));
       if (ds.parameters) body.appendChild(pre(ds.parameters));
       (ds.steps || []).forEach(function (s) { body.appendChild(renderStep(s)); }); // keep step order
       renderDiagnostics(body, ds.diagnostics);
     });
   }
 
+  // What identifies a case beyond its display name: the test's own id (stable across runs, unlike
+  // the node path) and its description. Kept free of the DOM so it can be exercised without one.
+  function caseMeta(c) {
+    var rows = [];
+    if (c.testId) rows.push(["id", c.testId]);
+    if (c.description) rows.push(["description", c.description]);
+    return { rows: rows, search: searchText([c.path, c.testId, c.description]) };
+  }
+
   function renderCase(c) {
-    return node("case", c.name, c.outcome, c.durationMs, c.path, function (body) {
+    var meta = caseMeta(c);
+    var d = node("case", c.name, c.outcome, c.durationMs, meta.search, function (body) {
+      meta.rows.forEach(function (row) { body.appendChild(kv(row[0], row[1])); });
       var datasets = c.datasets || [];
       // A single default (unparameterized) dataset is engine bookkeeping — collapse it away and
       // render its steps directly under the case. Data-driven cases (multiple/named/parameterized
@@ -268,6 +280,9 @@
       }
       renderDiagnostics(body, c.diagnostics);
     });
+    // The id is also shown on the collapsed row, so a case is identifiable without opening it.
+    if (c.testId) d.querySelector("summary").appendChild(el("span", { class: "chip", text: c.testId }));
+    return d;
   }
 
   // In a merged report every node id starts with input[n]; label the suite with the run it came
@@ -486,7 +501,7 @@
   // The ordering rules are the one piece of report behaviour with no DOM in it, and the one a
   // merged report depends on to show runs in the order they happened. Exposing them lets the test
   // suite drive them directly; in a browser this is an unused property on the report's own object.
-  var api = { sortNodes: sortNodes, compareExecution: compareExecution, setOrder: function (mode) { orderMode = mode; } };
+  var api = { sortNodes: sortNodes, compareExecution: compareExecution, caseMeta: caseMeta, setOrder: function (mode) { orderMode = mode; } };
   if (typeof globalThis !== "undefined") globalThis.JTestReport = api;
 
   // Only bootstrap when there is a document to render into, so the file can be loaded and its

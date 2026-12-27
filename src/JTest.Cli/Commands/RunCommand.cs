@@ -1,6 +1,7 @@
 ﻿using JTest.Cli.Services;
 using JTest.Cli.Settings;
 using JTest.Core.Execution;
+using JTest.Core.Language.Validation;
 using JTest.Core.Models;
 using JTest.Core.Reporting;
 using JTest.Core.Reporting.Html;
@@ -240,6 +241,7 @@ public class RunCommand : CommandBase<RunCommandSettings>
             try
             {
                 var json = File.ReadAllText(filePath);
+                RequireValidTestIdentity(json);
                 var testSuite = JsonSerializer.Deserialize<JTestSuite>(json, _serializerOptionsCache.Options)
                     ?? throw new ArgumentException($"Test suite at path '{filePath}' is not a valid JTestSuite");
                 testSuite.FilePath = filePath;
@@ -251,6 +253,31 @@ public class RunCommand : CommandBase<RunCommandSettings>
                 return new SuiteLoad(filePath, null, ex.Message);
             }
         }).ToList();
+    }
+
+    /// <summary>
+    /// A run does not apply the whole language schema, but the test-identity rules must hold before
+    /// anything executes: a duplicate or unusable test id would put the same identity on two tests'
+    /// requests and results. The suite is reported as errored, like any other file that cannot load.
+    /// </summary>
+    private static void RequireValidTestIdentity(string json)
+    {
+        IReadOnlyList<LanguageDiagnostic> diagnostics;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            diagnostics = TestIdentityValidator.Validate(document.RootElement);
+        }
+        catch (JsonException)
+        {
+            // Not JSON at all: left to the deserializer, which reports it as it always has.
+            return;
+        }
+
+        if (diagnostics.Count == 0) return;
+
+        throw new ArgumentException(
+            "Invalid test definition. " + string.Join(" ", diagnostics.Select(d => $"{d.Location}: {d.Message}")));
     }
 
     private void InitializeVariablesContext(RunCommandSettings settings)
