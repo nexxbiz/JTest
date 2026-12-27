@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/nexxbiz/JTest/schemas/execution-trace/1.1.0.json",
+  "$id": "https://github.com/nexxbiz/JTest/schemas/execution-trace/1.2.0.json",
   "title": "JTest Execution Trace",
   "description": "Canonical, versioned execution trace — the single source of truth for a JTest run. Every report is a projection of this document. Draft contract for JTest 2.0.",
   "type": "object",
@@ -150,6 +150,15 @@
         "path": { "type": "string" },
         "kind": { "const": "case" },
         "name": { "type": "string" },
+        "testId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The test's own id as resolved for this execution (what its steps saw as $.test.id). Stable across runs, unlike id/path, which are positions in this trace. Absent when the test declares no id. Since 1.2.0."
+        },
+        "description": {
+          "type": "string",
+          "description": "The test's free-text description, when declared. Since 1.2.0."
+        },
         "outcome": { "$ref": "#/$defs/outcome" },
         "counts": { "$ref": "#/$defs/rollup" },
         "startedAt": { "type": "string", "format": "date-time" },
@@ -168,6 +177,11 @@
         "path": { "type": "string" },
         "kind": { "const": "dataset" },
         "label": { "type": "string" },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Zero-based position of this row in the test's datasets; present only for a data-driven test. With the case's testId it identifies one executed case. Since 1.2.0."
+        },
         "parameters": { "$ref": "#/$defs/redactedMap" },
         "outcome": { "$ref": "#/$defs/outcome" },
         "counts": { "$ref": "#/$defs/rollup" },

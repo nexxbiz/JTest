@@ -73,7 +73,8 @@ public static class TraceMerger
 
         return new ExecutionTrace
         {
-            TraceSchemaVersion = MergedSchemaVersion,
+            TraceSchemaVersion = inputs.Aggregate(MergedSchemaVersion,
+                (highest, input) => TraceSchemaVersions.Highest(highest, input.Trace.TraceSchemaVersion)),
             ToolVersion = MergeToolVersion(inputs),
             StartedAt = startedAt,
             EndedAt = endedAt,
@@ -94,10 +95,11 @@ public static class TraceMerger
         trace.DurationMs ?? (trace.EndedAt - trace.StartedAt).TotalMilliseconds;
 
     /// <summary>
-    /// The schema version a merged trace declares: the first one that defines the <c>merge</c> block.
-    /// Minor versions are additive, so a 1.0.0 reader still finds everything it knows about.
+    /// The lowest schema version a merged trace declares: the first one that defines the <c>merge</c>
+    /// block. Minor versions are additive, so a 1.0.0 reader still finds everything it knows about.
+    /// A merge of inputs that declare a later version (e.g. 1.2.0, test identity) declares that one.
     /// </summary>
-    public const string MergedSchemaVersion = "1.1.0";
+    public const string MergedSchemaVersion = TraceSchemaVersions.Merge;
 
     /// <summary>
     /// Inputs must share a MAJOR version. A differing MINOR is additive by definition and merges

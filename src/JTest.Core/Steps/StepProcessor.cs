@@ -4,6 +4,7 @@ using JTest.Core.Exceptions;
 using JTest.Core.Execution;
 using JTest.Core.Steps.Configuration;
 using JTest.Core.Utilities;
+using JTest.Core.Variables;
 using Spectre.Console;
 using System.Diagnostics;
 using System.Text.Json;
@@ -19,6 +20,13 @@ public sealed class StepProcessor(IAssertionProcessor assertionProcessor) : ISte
         if (!step.Validate(executionContext, out var validationErrors))
         {
             throw new StepConfigurationValidationException(step.TypeName, validationErrors);
+        }
+
+        // A step's result is stored under its id, so the id 'test' would replace the built-in $.test.
+        if (TestVariables.IsReservedRoot(step.Configuration?.Id))
+        {
+            throw new StepConfigurationValidationException(step.TypeName,
+                [TestVariables.ReadOnlyMessage($"Cannot use '{TestVariables.Root}' as a step id")]);
         }
 
         var contextBefore = CloneContext(executionContext);
@@ -108,6 +116,11 @@ public sealed class StepProcessor(IAssertionProcessor assertionProcessor) : ISte
     private static void ApplySaveOperation(IExecutionContext context, string targetPath, object? value)
     {
         targetPath = $"{VariableInterpolator.ResolveVariableTokens(targetPath, context)}";
+
+        if (TestVariables.IsReservedRoot(TestVariables.RootOfTarget(targetPath)))
+        {
+            throw new InvalidOperationException(TestVariables.ReadOnlyMessage($"Cannot save to '{targetPath}'"));
+        }
 
         var append = targetPath.EndsWith("[]", StringComparison.Ordinal);
         var path = append ? targetPath[..^2] : targetPath;

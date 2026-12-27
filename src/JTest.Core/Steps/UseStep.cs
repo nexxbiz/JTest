@@ -4,6 +4,7 @@ using JTest.Core.Models;
 using JTest.Core.Steps.Configuration;
 using JTest.Core.Templates;
 using JTest.Core.Utilities;
+using JTest.Core.Variables;
 using Microsoft.Extensions.DependencyInjection;
 using Spectre.Console;
 using System.Diagnostics;
@@ -28,6 +29,20 @@ public sealed class UseStep(IAnsiConsole ansiConsole, ITemplateContext templateC
         catch (Exception e)
         {
             validationErrors.Add(e.Message);
+        }
+
+        // '$.test' inside a template is the caller's test, never an argument: an argument or parameter
+        // of that name would silently replace it (or be silently ignored).
+        if (Configuration.With?.Any(p => TestVariables.IsReservedRoot(p.Key)) == true)
+        {
+            validationErrors.Add(TestVariables.ReadOnlyMessage(
+                $"Cannot pass a template argument named '{TestVariables.Root}' to '{Configuration.Template}'"));
+        }
+
+        if (template?.Params?.Any(p => TestVariables.IsReservedRoot(p.Key)) == true)
+        {
+            validationErrors.Add(TestVariables.ReadOnlyMessage(
+                $"Template '{Configuration.Template}' declares a parameter named '{TestVariables.Root}'"));
         }
 
         if (template?.Params is null)
@@ -129,10 +144,17 @@ public sealed class UseStep(IAnsiConsole ansiConsole, ITemplateContext templateC
             templateContext.Variables["case"] = value;
         }
 
+        // The built-in $.test travels into every template the test calls (and from there into the
+        // templates those call), so a template can stamp each request with the caller's test id.
+        if (parentContext.Variables.TryGetValue(TestVariables.Root, out var test))
+        {
+            templateContext.Variables[TestVariables.Root] = test;
+        }
+
         // Add template parameters from 'with' configuration        
         if (Configuration.With?.Any() == true)
         {
-            foreach (var param in Configuration.With)
+            foreach (var param in Configuration.With.Where(p => !TestVariables.IsReservedRoot(p.Key)))
             {
                 var resolvedValue = ResolveParameterValue(param.Value, parentContext);
                 templateContext.Variables[param.Key] = resolvedValue;
@@ -176,6 +198,8 @@ public sealed class UseStep(IAnsiConsole ansiConsole, ITemplateContext templateC
 
         foreach (var param in template.Params)
         {
+            if (TestVariables.IsReservedRoot(param.Key)) continue;
+
             if (!templateContext.Variables.ContainsKey(param.Key) && param.Value.Default != null)
             {
                 // Handle JsonElement default values properly

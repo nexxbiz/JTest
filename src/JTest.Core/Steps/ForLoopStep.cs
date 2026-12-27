@@ -3,6 +3,7 @@ using JTest.Core.Execution;
 using JTest.Core.Steps.Configuration;
 using JTest.Core.TypeDescriptors;
 using JTest.Core.Utilities;
+using JTest.Core.Variables;
 using System.Text.Json;
 
 namespace JTest.Core.Steps;
@@ -21,6 +22,15 @@ public sealed class ForLoopStep(IStepProcessor stepProcessor, ForLoopStepConfigu
         catch (Exception e)
         {
             validationErrors.Add(e.Message);
+        }
+
+        foreach (var key in new[] { Configuration.CurrentItemKey, Configuration.CurrentIndexKey })
+        {
+            if (TestVariables.IsReservedRoot(key))
+            {
+                validationErrors.Add(TestVariables.ReadOnlyMessage(
+                    $"Cannot use '{TestVariables.Root}' as the loop's item or index variable"));
+            }
         }
 
         if (!Configuration.Steps.Any())

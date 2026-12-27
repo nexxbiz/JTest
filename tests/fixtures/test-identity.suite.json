@@ -1,0 +1,88 @@
+{
+  "version": "1.0",
+  "info": { "name": "Test identity" },
+  "using": [
+    "templates/test-identity.templates.json"
+  ],
+  "tests": [
+    {
+      "name": "a test reads its own id and name",
+      "id": "fixtures/test-identity/own-id",
+      "description": "The id is written once on the test and read back in its steps, also inside a loop.",
+      "steps": [
+        {
+          "type": "assert",
+          "assert": [
+            { "op": "equals", "actualValue": "{{ $.test.id }}", "expectedValue": "fixtures/test-identity/own-id" },
+            { "op": "equals", "actualValue": "{{ $.test.name }}", "expectedValue": "a test reads its own id and name" },
+            { "op": "exists", "actualValue": "{{$.test.description}}" }
+          ]
+        },
+        {
+          "type": "for",
+          "items": [1, 2],
+          "steps": [
+            {
+              "type": "assert",
+              "assert": [
+                { "op": "equals", "actualValue": "{{$.test.id}}", "expectedValue": "fixtures/test-identity/own-id" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a template sees the id of the test that calls it",
+      "id": "fixtures/test-identity/in-template",
+      "steps": [
+        { "type": "use", "template": "expect-test-id", "with": { "expected": "fixtures/test-identity/in-template" } }
+      ]
+    },
+    {
+      "name": "an id with tokens is resolved per data-set row",
+      "id": "fixtures/test-identity/row/{{$.test.dataset}}",
+      "steps": [
+        {
+          "type": "assert",
+          "assert": [
+            { "op": "equals", "actualValue": "{{$.test.id}}", "expectedValue": "{{$.case.expectedId}}" }
+          ]
+        }
+      ],
+      "datasets": [
+        { "name": "first", "case": { "expectedId": "fixtures/test-identity/row/first" } },
+        { "name": "second", "case": { "expectedId": "fixtures/test-identity/row/second" } }
+      ]
+    },
+    {
+      "name": "a literal id is shared by every data-set row",
+      "id": "fixtures/test-identity/shared",
+      "steps": [
+        {
+          "type": "assert",
+          "assert": [
+            { "op": "equals", "actualValue": "{{$.test.id}}", "expectedValue": "fixtures/test-identity/shared" },
+            { "op": "equals", "actualValue": "{{$.test.dataset}}", "expectedValue": "{{$.case.row}}" }
+          ]
+        }
+      ],
+      "datasets": [
+        { "name": "first", "case": { "row": "first" } },
+        { "name": "second", "case": { "row": "second" } }
+      ]
+    },
+    {
+      "name": "a test without an id has no $.test.id, and still has a name",
+      "steps": [
+        {
+          "type": "assert",
+          "assert": [
+            { "op": "notexists", "actualValue": "{{$.test.id}}" },
+            { "op": "equals", "actualValue": "{{$.test.name}}", "expectedValue": "a test without an id has no $.test.id, and still has a name" }
+          ]
+        }
+      ]
+    }
+  ]
+}
